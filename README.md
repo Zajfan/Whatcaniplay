@@ -17,6 +17,9 @@ A desktop application that analyzes your computer's hardware and shows you which
 - Windows OS (for full hardware detection)
 - Internet connection (for web scraping features)
 
+<img width="1904" height="1016" alt="2025-08-23 14_55_48-What Can I Play_ - Game Compatibility Checker" src="https://github.com/user-attachments/assets/66fd226a-ec07-484f-b808-50efbd1e54dd" />
+
+
 ## Installation
 
 1. Clone or download this project
