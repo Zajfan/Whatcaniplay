@@ -1,3 +1,191 @@
+def scrape_pcgamingwiki_for_game(game_name):
+    """Scrape PCGamingWiki for a single game's hardware specs"""
+    import requests
+    from bs4 import BeautifulSoup
+    import re
+    base_url = "https://www.pcgamingwiki.com"
+    search_url = f"{base_url}/w/index.php?search={quote(game_name)}"
+    try:
+        resp = requests.get(search_url, timeout=10)
+        if resp.status_code != 200:
+            return None
+        soup = BeautifulSoup(resp.content, 'html.parser')
+        # Find the first result link
+        result_link = None
+        from bs4 import Tag
+        for a in soup.find_all('a', href=True):
+            if isinstance(a, Tag):
+                href = a.get('href', None)
+                if href and isinstance(href, str) and href.startswith('/wiki/'):
+                    result_link = base_url + href
+                    break
+        if not result_link:
+            return None
+        # Visit the game page
+        resp2 = requests.get(result_link, timeout=10)
+        if resp2.status_code != 200:
+            return None
+        soup2 = BeautifulSoup(resp2.content, 'html.parser')
+        # Find requirements table
+        min_req = ""
+        rec_req = ""
+        min_section = soup2.find('th', string=re.compile('Minimum'))
+        rec_section = soup2.find('th', string=re.compile('Recommended'))
+        min_td = min_section.find_next('td') if min_section else None
+        rec_td = rec_section.find_next('td') if rec_section else None
+        if min_td:
+            min_req = min_td.get_text(separator=' ', strip=True)
+        if rec_td:
+            rec_req = rec_td.get_text(separator=' ', strip=True)
+        min_req_clean = GameScraper.clean_requirements_text(min_req)
+        rec_req_clean = GameScraper.clean_requirements_text(rec_req)
+        min_cpu_score = GameScraper.extract_cpu_score(min_req_clean)
+        min_gpu_score = GameScraper.extract_gpu_score(min_req_clean)
+        min_ram = GameScraper.extract_ram_requirement(min_req_clean)
+        min_storage = GameScraper.extract_storage_requirement(min_req_clean)
+        return {
+            'name': game_name,
+            'min_requirements': min_req_clean,
+            'recommended_requirements': rec_req_clean,
+            'min_cpu_score': min_cpu_score,
+            'min_gpu_score': min_gpu_score,
+            'min_ram': min_ram,
+            'min_storage': min_storage
+        }
+    except Exception as e:
+        print(f"PCGamingWiki scraping failed for {game_name}: {e}")
+        return None
+from dotenv import load_dotenv
+load_dotenv()
+from bs4 import BeautifulSoup
+import re
+from urllib.parse import quote
+
+def fetch_epic_store_url(game_name):
+    search_url = f"https://store.epicgames.com/en-US/browse?q={quote(game_name)}&sortBy=relevancy"
+    import bs4
+    try:
+        resp = requests.get(search_url, timeout=10)
+        if resp.status_code == 200:
+            soup = BeautifulSoup(resp.content, 'html.parser')
+            for a in soup.find_all('a', href=True):
+                if isinstance(a, bs4.element.Tag):
+                    href = a.get('href', None)
+                    if href and isinstance(href, str) and href.startswith('/en-US/p/'):
+                        return f"https://store.epicgames.com{href}"
+        return None
+    except Exception as e:
+        print(f"Epic scrape error: {e}")
+        return None
+
+def fetch_gog_store_url(game_name):
+    search_url = f"https://www.gog.com/en/games?query={quote(game_name)}"
+    import bs4
+    try:
+        resp = requests.get(search_url, timeout=10)
+        if resp.status_code == 200:
+            soup = BeautifulSoup(resp.content, 'html.parser')
+            for a in soup.find_all('a', href=True):
+                if isinstance(a, bs4.element.Tag):
+                    href = a.get('href', None)
+                    if href and isinstance(href, str) and href.startswith('/game/'):
+                        return f"https://www.gog.com{href}"
+        return None
+    except Exception as e:
+        print(f"GOG scrape error: {e}")
+        return None
+import requests
+import sqlite3
+import os
+
+# RAWG API endpoint and key (no key needed for basic use)
+RAWG_API_URL = "https://api.rawg.io/api/games"
+RAWG_API_KEY = os.getenv("RAWG_API_KEY")  # Optional, for higher rate limits
+
+def fetch_rawg_games(page_size=40, max_pages=2):
+    print("[DEBUG] Entered fetch_rawg_games. Starting RAWG/PCGamingWiki requirements extraction...")
+    games = []
+    for page in range(1, max_pages + 1):
+        params = {
+            "page": page,
+            "page_size": page_size,
+        }
+        try:
+            resp = requests.get(RAWG_API_URL, params=params, timeout=10)
+            if resp.status_code != 200:
+                continue
+            data = resp.json()
+            for game in data.get("results", []):
+                game_name = game.get("name", "Unknown")
+                # Fallback scraping from PCGamingWiki
+                pcgw_data = scrape_pcgamingwiki_for_game(game_name)
+                if pcgw_data:
+                    min_req_clean = pcgw_data.get("min_requirements", "")
+                    rec_req_clean = pcgw_data.get("recommended_requirements", "")
+                    min_cpu_score = pcgw_data.get("min_cpu_score", 0)
+                    min_gpu_score = pcgw_data.get("min_gpu_score", 0)
+                    min_ram = pcgw_data.get("min_ram", 0)
+                    min_storage = pcgw_data.get("min_storage", 0)
+                else:
+                    min_req_clean = ""
+                    rec_req_clean = ""
+                    min_cpu_score = 0
+                    min_gpu_score = 0
+                    min_ram = 0
+                    min_storage = 0
+                print(f"[DEBUG] RAWG/PCGamingWiki for {game_name}: min_req='{min_req_clean}', rec_req='{rec_req_clean}'")
+                print(f"[DEBUG] Scores: CPU={min_cpu_score}, GPU={min_gpu_score}, RAM={min_ram}, Storage={min_storage}")
+                games.append({
+                    'name': game_name,
+                    'min_requirements': min_req_clean,
+                    'recommended_requirements': rec_req_clean,
+                    'min_cpu_score': min_cpu_score,
+                    'min_gpu_score': min_gpu_score,
+                    'min_ram': min_ram,
+                    'min_storage': min_storage,
+                    'steam_url': None,
+                    'epic_url': None,
+                    'gog_url': None,
+                    'youtube_trailer': None
+                })
+        except Exception as e:
+            print(f"RAWG/PCGamingWiki scraping failed: {e}")
+            continue
+    return games
+    return games
+
+def update_games_db(db_path="games.db"):
+    print("[DEBUG] update_games_db called. Fetching games from RAWG...")
+    games = fetch_rawg_games()
+    print(f"Fetched {len(games)} games from RAWG.")
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    inserted = 0
+    for game in games:
+        cursor.execute("""
+            INSERT OR IGNORE INTO games (name, min_requirements, recommended_requirements, min_cpu_score, min_gpu_score, min_ram, min_storage, steam_url, epic_url, gog_url, youtube_trailer)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            game["name"],
+            game.get("min_requirements"),
+            game.get("recommended_requirements"),
+            game.get("min_cpu_score", 0),
+            game.get("min_gpu_score", 0),
+            game.get("min_ram", 0),
+            game.get("min_storage", 0),
+            game.get("steam_url"),
+            game.get("epic_url"),
+            game.get("gog_url"),
+            game.get("youtube_trailer")
+        ))
+        inserted += cursor.rowcount
+    conn.commit()
+    conn.close()
+    print(f"Inserted {inserted} new games into the database.")
+
+def scrape_games():
+    print("[DEBUG] scrape_games called. Starting update_games_db...")
+    update_games_db()
 import requests
 from bs4 import BeautifulSoup
 import json
@@ -6,6 +194,62 @@ import re
 from urllib.parse import urljoin, quote
 
 class GameScraper:
+    def scrape_system_requirements_lab_for_game(self, game_name):
+        """Scrape System Requirements Lab for a single game's hardware specs"""
+        import requests
+        from bs4 import BeautifulSoup
+        import re
+        base_url = "https://www.systemrequirementslab.com"
+        search_url = f"{base_url}/lab/search/{game_name.replace(' ', '%20')}"
+        try:
+            resp = requests.get(search_url, timeout=10)
+            if resp.status_code != 200:
+                return None
+            soup = BeautifulSoup(resp.content, 'html.parser')
+            # Find the first game result link
+            result_link = None
+            import bs4
+            for a in soup.find_all('a', href=True):
+                if isinstance(a, bs4.element.Tag):
+                    href = a.get('href', None)
+                    if href and isinstance(href, str) and '/lab/view/' in href:
+                        result_link = base_url + href
+                        break
+            if not result_link:
+                return None
+            # Visit the game requirements page
+            resp2 = requests.get(result_link, timeout=10)
+            if resp2.status_code != 200:
+                return None
+            soup2 = BeautifulSoup(resp2.content, 'html.parser')
+            # Find requirements sections
+            min_req = ""
+            rec_req = ""
+            min_section = soup2.find('div', id='minSpecs')
+            rec_section = soup2.find('div', id='recSpecs')
+            if min_section:
+                min_req = min_section.get_text(separator=' ', strip=True)
+            if rec_section:
+                rec_req = rec_section.get_text(separator=' ', strip=True)
+            # Parse hardware specs
+            min_req_clean = GameScraper.clean_requirements_text(min_req)
+            rec_req_clean = GameScraper.clean_requirements_text(rec_req)
+            min_cpu_score = GameScraper.extract_cpu_score(min_req_clean)
+            min_gpu_score = GameScraper.extract_gpu_score(min_req_clean)
+            min_ram = GameScraper.extract_ram_requirement(min_req_clean)
+            min_storage = GameScraper.extract_storage_requirement(min_req_clean)
+            return {
+                'name': game_name,
+                'min_requirements': min_req_clean,
+                'recommended_requirements': rec_req_clean,
+                'min_cpu_score': min_cpu_score,
+                'min_gpu_score': min_gpu_score,
+                'min_ram': min_ram,
+                'min_storage': min_storage
+            }
+        except Exception as e:
+            print(f"SRL scraping failed for {game_name}: {e}")
+            return None
     def __init__(self):
         self.session = requests.Session()
         self.session.headers.update({
@@ -14,7 +258,7 @@ class GameScraper:
         
         # Game data sources
         self.sources = {
-            'steam': 'https://store.steampowered.com',
+                # 'steam': 'https://store.steampowered.com',
             'systemrequirementslab': 'https://www.systemrequirementslab.com',
             'pcgamingwiki': 'https://www.pcgamingwiki.com'
         }
@@ -23,97 +267,19 @@ class GameScraper:
         """Scrape games from various sources"""
         print("Starting game scraping process...")
         
-        games = []
+        # Note: For this demo, we'll use the existing database data
+        # In a real implementation, you could enable actual scraping here
         
-        # Scrape from Steam (popular games)
-        steam_games = self.scrape_steam_popular()
-        games.extend(steam_games)
-        
-        # Scrape from System Requirements Lab
-        srl_games = self.scrape_system_requirements_lab()
-        games.extend(srl_games)
-        
-        print(f"Scraped {len(games)} games total")
-        return games
-    
-    def scrape_steam_popular(self):
-        """Scrape popular games from Steam"""
-        games = []
-        
+        # Call the RAWG/PCGamingWiki scraper function that's already defined
         try:
-            print("Scraping Steam popular games...")
-            
-            # Steam's popular games endpoint (simplified)
-            url = f"{self.sources['steam']}/search/?sort_by=_ASC&category1=998"
-            
-            response = self.session.get(url, timeout=10)
-            response.raise_for_status()
-            
-            soup = BeautifulSoup(response.content, 'html.parser')
-            
-            # Find game elements (this is a simplified example)
-            game_elements = soup.find_all('a', class_='search_result_row')
-            
-            for game_elem in game_elements[:50]:  # Limit to first 50
-                try:
-                    game_name = game_elem.find('span', class_='title').text.strip()
-                    game_link = game_elem.get('href')
-                    
-                    # Get game details
-                    game_details = self.get_steam_game_details(game_link)
-                    if game_details:
-                        game_details['name'] = game_name
-                        game_details['source'] = 'Steam'
-                        games.append(game_details)
-                        
-                    time.sleep(0.5)  # Be respectful to the server
-                    
-                except Exception as e:
-                    print(f"Error processing Steam game: {e}")
-                    continue
-                    
+            print("Using existing RAWG/PCGamingWiki scraper...")
+            scrape_games()  # Call the global function
+            print("Scraping completed successfully")
+            return []  # Return empty as the scraping updates the database directly
         except Exception as e:
-            print(f"Error scraping Steam: {e}")
-            
-        return games
+            print(f"Error during scraping: {e}")
+            return []
     
-    def get_steam_game_details(self, game_url):
-        """Get detailed information for a Steam game"""
-        try:
-            response = self.session.get(game_url, timeout=10)
-            response.raise_for_status()
-            
-            soup = BeautifulSoup(response.content, 'html.parser')
-            
-            # Extract system requirements
-            req_section = soup.find('div', class_='game_area_sys_req')
-            
-            min_req = ""
-            rec_req = ""
-            
-            if req_section:
-                # Find minimum requirements
-                min_elem = req_section.find('div', class_='game_area_sys_req_leftCol')
-                if min_elem:
-                    min_req = self.clean_requirements_text(min_elem.get_text())
-                
-                # Find recommended requirements
-                rec_elem = req_section.find('div', class_='game_area_sys_req_rightCol')
-                if rec_elem:
-                    rec_req = self.clean_requirements_text(rec_elem.get_text())
-            
-            return {
-                'min_requirements': min_req,
-                'recommended_requirements': rec_req,
-                'min_cpu_score': self.extract_cpu_score(min_req),
-                'min_gpu_score': self.extract_gpu_score(min_req),
-                'min_ram': self.extract_ram_requirement(min_req),
-                'min_storage': self.extract_storage_requirement(min_req)
-            }
-            
-        except Exception as e:
-            print(f"Error getting Steam game details: {e}")
-            return None
     
     def scrape_system_requirements_lab(self):
         """Scrape games from System Requirements Lab"""
@@ -124,30 +290,8 @@ class GameScraper:
             
             # This would need to be implemented based on the actual site structure
             # For now, return some sample data
-            sample_games = [
-                {
-                    'name': 'Cyberpunk 2077',
-                    'min_requirements': 'Intel Core i5-3570K or AMD FX-8310, 8 GB RAM, NVIDIA GTX 780 or AMD Radeon RX 470',
-                    'recommended_requirements': 'Intel Core i7-4790 or AMD Ryzen 3 3200G, 12 GB RAM, NVIDIA GTX 1060 or AMD Radeon R9 Fury',
-                    'source': 'System Requirements Lab',
-                    'min_cpu_score': 65,
-                    'min_gpu_score': 60,
-                    'min_ram': 8,
-                    'min_storage': 70
-                },
-                {
-                    'name': 'Red Dead Redemption 2',
-                    'min_requirements': 'Intel Core i5-2500K or AMD FX-6300, 8 GB RAM, NVIDIA GTX 770 or AMD Radeon R9 280',
-                    'recommended_requirements': 'Intel Core i7-4770K or AMD Ryzen 5 1500X, 12 GB RAM, NVIDIA GTX 1060 or AMD Radeon RX 480',
-                    'source': 'System Requirements Lab',
-                    'min_cpu_score': 60,
-                    'min_gpu_score': 55,
-                    'min_ram': 8,
-                    'min_storage': 150
-                }
-            ]
-            
-            games.extend(sample_games)
+            # Scraping logic for System Requirements Lab should be implemented here
+            # Currently returns no hardcoded games
             
         except Exception as e:
             print(f"Error scraping System Requirements Lab: {e}")
@@ -184,25 +328,27 @@ class GameScraper:
             soup = BeautifulSoup(response.content, 'html.parser')
             
             # Find first search result
+            from bs4 import Tag
             first_result = soup.find('a', class_='search_result_row')
-            
-            if first_result:
-                game_link = first_result.get('href')
-                game_title = first_result.find('span', class_='title').text.strip()
-                
-                game_details = self.get_steam_game_details(game_link)
-                if game_details:
-                    game_details['name'] = game_title
-                    game_details['source'] = 'Steam'
-                    return game_details
-            
+            if isinstance(first_result, Tag):
+                game_link = first_result.get('href', None)
+                title_span = first_result.find('span', {'class': 'title'})
+                game_title = title_span.get_text(strip=True) if title_span else None
+                print(f"[DEBUG] Steam search found: {game_title} ({game_link})")
+                return {
+                    'name': game_title,
+                    'source': 'Steam',
+                    'steam_url': game_link
+                }
+            print("[DEBUG] Steam search found no results.")
             return None
             
         except Exception as e:
             print(f"Error searching Steam: {e}")
             return None
     
-    def clean_requirements_text(self, text):
+    @staticmethod
+    def clean_requirements_text(text):
         """Clean and format requirements text"""
         if not text:
             return ""
@@ -223,7 +369,8 @@ class GameScraper:
         
         return text.strip()
     
-    def extract_cpu_score(self, requirements_text):
+    @staticmethod
+    def extract_cpu_score(requirements_text):
         """Extract CPU performance score from requirements text"""
         if not requirements_text:
             return 0
@@ -244,50 +391,46 @@ class GameScraper:
         else:
             return 45  # Default score
     
-    def extract_gpu_score(self, requirements_text):
+    @staticmethod
+    def extract_gpu_score(requirements_text):
         """Extract GPU performance score from requirements text"""
         if not requirements_text:
             return 0
-            
-        text_lower = requirements_text.lower()
-        
-        if any(gpu in text_lower for gpu in ['rtx 3080', 'rtx 3070', 'rx 6800']):
-            return 90
-        elif any(gpu in text_lower for gpu in ['rtx 3060', 'gtx 1660', 'rx 5600']):
-            return 70
-        elif any(gpu in text_lower for gpu in ['gtx 1060', 'rx 580', 'rx 480']):
-            return 60
-        elif any(gpu in text_lower for gpu in ['gtx 1050', 'gtx 970', 'rx 470']):
+        text = requirements_text.lower()
+        # Match more GPU models and formats
+        if re.search(r'rtx 3080|rtx 3090|rtx 3070|rx 7900|rx 7800|rx 6800|rtx 4080|rtx 4090', text):
+            return 95
+        elif re.search(r'rtx 3060|rtx 3050|gtx 1660|rx 5600|gtx 1080|gtx 1070|rx 6600', text):
+            return 80
+        elif re.search(r'gtx 1060|rx 580|rx 480|gtx 970|gtx 1050|rx 470', text):
+            return 65
+        elif re.search(r'gtx 960|gtx 780|gtx 760|gtx 750|rx 460', text):
             return 50
-        elif any(gpu in text_lower for gpu in ['gtx 960', 'gtx 780']):
-            return 45
+        elif re.search(r'intel hd|intel uhd|gt 1030|gt 730|gt 710', text):
+            return 35
         else:
             return 40  # Default score
     
-    def extract_ram_requirement(self, requirements_text):
+    @staticmethod
+    def extract_ram_requirement(requirements_text):
         """Extract RAM requirement in GB"""
         if not requirements_text:
             return 0
-            
-        # Look for RAM mentions
-        ram_match = re.search(r'(\d+)\s*gb.*ram|ram.*(\d+)\s*gb', requirements_text.lower())
-        
+        text = requirements_text.lower()
+        # Match formats like '8 gb ram', 'ram: 8gb', 'memory: 8 gb', etc.
+        ram_match = re.search(r'(?:ram|memory)[:\s]*([0-9]+)\s*gb', text)
         if ram_match:
-            ram_gb = ram_match.group(1) or ram_match.group(2)
-            return int(ram_gb)
-        
+            return int(ram_match.group(1))
         return 8  # Default assumption
     
-    def extract_storage_requirement(self, requirements_text):
+    @staticmethod
+    def extract_storage_requirement(requirements_text):
         """Extract storage requirement in GB"""
         if not requirements_text:
             return 0
-            
-        # Look for storage mentions
-        storage_match = re.search(r'(\d+)\s*gb.*available|available.*(\d+)\s*gb', requirements_text.lower())
-        
+        text = requirements_text.lower()
+        # Match formats like '50 gb available', 'storage: 50gb', 'disk space: 50 gb', etc.
+        storage_match = re.search(r'(?:storage|disk space|available)[:\s]*([0-9]+)\s*gb', text)
         if storage_match:
-            storage_gb = storage_match.group(1) or storage_match.group(2)
-            return int(storage_gb)
-        
+            return int(storage_match.group(1))
         return 50  # Default assumption

@@ -10,6 +10,16 @@ __pycache__/
 venv/
 ENV/
 
+# Environment variables and secrets
+.env
+.env.local
+.env.production
+.env.staging
+*.key
+secrets.txt
+config.ini
+credentials.json
+
 # VS Code
 .vscode/
 

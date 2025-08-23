@@ -2,6 +2,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
 from system_analyzer import SystemAnalyzer
+from universal_system_analyzer import UniversalSystemAnalyzer
+from universal_compatibility_engine import UniversalCompatibilityEngine
 from game_scraper import GameScraper
 from database_manager import DatabaseManager
 
@@ -13,9 +15,10 @@ class WhatCanIPlayApp:
         self.root.configure(bg='#2c3e50')
         
         # Initialize components
-        self.system_analyzer = SystemAnalyzer()
+        self.system_analyzer = UniversalSystemAnalyzer()
+        self.compatibility_engine = UniversalCompatibilityEngine("games.db")
         self.game_scraper = GameScraper()
-        self.db_manager = DatabaseManager()
+        self.db_manager = DatabaseManager("games.db")
         
         self.create_widgets()
         self.analyze_system()
@@ -116,13 +119,13 @@ DirectX: {system_info.get('directx', 'Unknown')}"""
         threading.Thread(target=analyze, daemon=True).start()
         
     def load_compatible_games(self):
-        """Load and display compatible games"""
+        """Load and display compatible games using universal compatibility engine"""
         self.status_var.set("Loading compatible games...")
 
         def load():
             try:
                 system_specs = self.system_analyzer.get_system_specs()
-                compatible_games = self.db_manager.get_compatible_games(system_specs)
+                compatible_games = self.compatibility_engine.get_compatible_games_universal(system_specs)
 
                 # Clear existing items
                 for item in self.games_tree.get_children():
@@ -130,19 +133,24 @@ DirectX: {system_info.get('directx', 'Unknown')}"""
 
                 # Add games to tree
                 for game in compatible_games:
-                    compatibility = self.calculate_compatibility(game, system_specs)
+                    compatibility_explanation = self.compatibility_engine.get_compatibility_explanation(game, system_specs)
+                    
                     self.games_tree.insert("", tk.END, values=(
                         game['name'],
-                        game['min_requirements'],
-                        game['recommended_requirements'],
-                        compatibility,
+                        game['min_requirements'] or 'N/A',
+                        game['recommended_requirements'] or 'N/A',
+                        compatibility_explanation,
                         "Open" if game.get('steam_url') else "",
                         "Open" if game.get('gog_url') else "",
                         "Open" if game.get('epic_url') else "",
                         "Watch" if game.get('youtube_trailer') else ""
                     ))
 
-                self.status_var.set(f"Loaded {len(compatible_games)} compatible games")
+                # Show performance recommendations
+                recommendations = self.compatibility_engine.get_performance_recommendations(system_specs)
+                performance_tier = recommendations['tier'].replace('_', ' ').title()
+                
+                self.status_var.set(f"Loaded {len(compatible_games)} compatible games | Performance Tier: {performance_tier}")
 
             except Exception as e:
                 messagebox.showerror("Error", f"Failed to load games: {str(e)}")
@@ -160,15 +168,26 @@ DirectX: {system_info.get('directx', 'Unknown')}"""
             return  # Only handle link columns
         game_values = self.games_tree.item(item_id, 'values')
         game_name = game_values[0]
+        
         # Map column to URL field
         url_fields = ['steam_url', 'gog_url', 'epic_url', 'youtube_trailer']
         url_field = url_fields[col_num - 5]
-        # Get game info from database
-        game_info = self.db_manager.get_game_by_name(game_name)
-        url = game_info.get(url_field) if game_info else None
-        if url:
-            import webbrowser
-            webbrowser.open(url)
+        
+        # Get game info from database directly
+        try:
+            import sqlite3
+            conn = sqlite3.connect("games.db")
+            cursor = conn.cursor()
+            cursor.execute(f"SELECT {url_field} FROM games WHERE name = ?", (game_name,))
+            result = cursor.fetchone()
+            conn.close()
+            
+            url = result[0] if result and result[0] else None
+            if url:
+                import webbrowser
+                webbrowser.open(url)
+        except Exception as e:
+            print(f"Error opening game link: {e}")
         
     def search_game(self):
         """Search for a specific game"""

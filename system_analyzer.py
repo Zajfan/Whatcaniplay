@@ -177,21 +177,68 @@ class SystemAnalyzer:
     def get_cpu_score(self):
         """Get a simplified CPU performance score"""
         try:
-            # This is a very simplified scoring system
-            # In reality, you'd want a comprehensive CPU database
-            cores = psutil.cpu_count(logical=False)
+            # Get actual CPU info to make better scoring decisions
+            cpu_name = self.get_cpu_info().lower()
+            cores = psutil.cpu_count(logical=False) or 2
+            logical_cores = psutil.cpu_count(logical=True) or 4
             freq = psutil.cpu_freq()
             
-            if freq:
-                # Simple score based on cores and frequency
-                score = cores * freq.max / 1000  # Simplified calculation
+            # Base score calculation
+            if freq and freq.max:
+                base_score = cores * freq.max / 1000
             else:
-                score = cores * 2.5  # Assume 2.5GHz if frequency unknown
+                base_score = cores * 2.5
+            
+            # Adjust based on CPU generation and model
+            if 'i7' in cpu_name:
+                if any(gen in cpu_name for gen in ['12', '13', '11', '10']):
+                    multiplier = 2.5
+                elif any(gen in cpu_name for gen in ['9', '8', '7']):
+                    multiplier = 2.0
+                else:
+                    multiplier = 1.5
+            elif 'i5' in cpu_name:
+                if any(gen in cpu_name for gen in ['12', '13', '11', '10']):
+                    multiplier = 2.0
+                elif any(gen in cpu_name for gen in ['9', '8', '7']):
+                    multiplier = 1.5
+                else:
+                    multiplier = 1.2
+            elif 'i3' in cpu_name:
+                if any(gen in cpu_name for gen in ['12', '13', '11', '10']):
+                    multiplier = 1.5
+                else:
+                    multiplier = 1.0
+            elif 'ryzen' in cpu_name:
+                if '7' in cpu_name:
+                    multiplier = 2.5
+                elif '5' in cpu_name:
+                    multiplier = 2.0
+                elif '3' in cpu_name:
+                    multiplier = 1.5
+                else:
+                    multiplier = 1.2
+            else:
+                # For unknown CPUs, be more generous
+                multiplier = 1.0
+                if logical_cores >= 8:
+                    multiplier = 1.8
+                elif logical_cores >= 4:
+                    multiplier = 1.4
+            
+            final_score = base_score * multiplier
+            
+            # Ensure minimum score for modern systems
+            if logical_cores >= 4 and final_score < 40:
+                final_score = 40
+            elif logical_cores >= 2 and final_score < 30:
+                final_score = 30
                 
-            return score
+            return final_score
             
         except Exception as e:
-            return 0
+            # If we can't determine anything, assume reasonable modern CPU
+            return 45
     
     def get_gpu_score(self):
         """Get a simplified GPU performance score"""
@@ -200,7 +247,7 @@ class SystemAnalyzer:
             # In reality, you'd want a comprehensive GPU database with benchmarks
             gpu_name = self.get_gpu_info().lower()
             
-            # Simple scoring based on GPU names (very basic)
+            # High-end dedicated GPUs
             if any(keyword in gpu_name for keyword in ['rtx 4090', 'rtx 4080']):
                 return 100
             elif any(keyword in gpu_name for keyword in ['rtx 4070', 'rtx 4060']):
@@ -211,10 +258,15 @@ class SystemAnalyzer:
                 return 65
             elif any(keyword in gpu_name for keyword in ['gtx 1050', 'gtx 1060']):
                 return 50
+            # Intel integrated graphics - be more generous
+            elif any(keyword in gpu_name for keyword in ['uhd graphics 750', 'uhd 750', 'iris xe']):
+                return 45  # Modern integrated graphics can handle many games
+            elif any(keyword in gpu_name for keyword in ['uhd graphics', 'hd graphics']):
+                return 35  # Older integrated graphics
             elif 'intel' in gpu_name:
-                return 25
+                return 30  # Generic Intel graphics
             else:
                 return 40  # Default score for unknown GPUs
                 
         except Exception as e:
-            return 0
+            return 40
