@@ -52,3 +52,11 @@ Thumbs.db
 *.bak
 *.swp
 *.tmp
+
+# Development and testing scripts
+check_*.py
+verify_*.py
+test_*.py
+debug_*.py
+*_report.txt
+*_verification_report.txt
