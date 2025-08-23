@@ -28,6 +28,10 @@ A **universal** desktop application that analyzes your computer's hardware and s
 - **Upgrade Suggestions**: Get specific recommendations for improving performance
 - **Export-Ready**: Build to standalone executable
 
+## 📸 Screenshot
+
+<img width="1904" height="1016" alt="2025-08-23 14_55_48-What Can I Play_ - Game Compatibility Checker" src="https://github.com/user-attachments/assets/66fd226a-ec07-484f-b808-50efbd1e54dd" />
+
 ## 🏗️ Architecture
 
 ### Core Components
