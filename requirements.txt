@@ -1,0 +1,8 @@
+requests
+beautifulsoup4
+psutil
+wmi
+pyinstaller
+selenium
+lxml
+pandas

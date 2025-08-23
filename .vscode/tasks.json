@@ -1,0 +1,21 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run What Can I Play",
+			"type": "shell",
+			"command": "python main.py",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Run What Can I Play App",
+			"type": "shell",
+			"command": "D:/dev/whatcaniplay/.venv/Scripts/python.exe main.py",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}
